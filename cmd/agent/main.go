@@ -8,28 +8,18 @@ import (
 	"cluster/internal/agent"
 )
 
+func envOrDefault(key, fallback string) string {
+	if val := os.Getenv(key); val != "" {
+		return val
+	}
+	return fallback
+}
+
 func main() {
-	agentID := os.Getenv("AGENT_ID")
-	if agentID == "" {
-		agentID = "agent-1"
-	}
-
-	controllerURL := os.Getenv("CONTROLLER_URL")
-	if controllerURL == "" {
-		controllerURL = "http://localhost:8080"
-	}
-
-	agentAddress := os.Getenv("AGENT_ADDRESS")
-	if agentAddress == "" {
-		// публичный адрес агента (для контроллера)
-		agentAddress = "http://localhost:8081"
-	}
-
-	listenAddr := os.Getenv("AGENT_LISTEN")
-	if listenAddr == "" {
-		// адрес, на котором слушает HTTP сервер агента
-		listenAddr = ":8081"
-	}
+	agentID := envOrDefault("AGENT_ID", "agent-1")
+	controllerURL := envOrDefault("CONTROLLER_URL", "http://localhost:8080")
+	agentAddress := envOrDefault("AGENT_ADDRESS", "http://localhost:8081")
+	listenAddr := envOrDefault("AGENT_LISTEN", ":8081")
 
 	a := &agent.Agent{
 		ID:            agentID,

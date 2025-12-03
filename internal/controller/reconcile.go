@@ -32,51 +32,9 @@ func (cs *ClusterState) reconcile() {
 	now := time.Now()
 	agentTimeout := 30 * time.Second
 
-	// Автоскейлинг по средней латентности (если были запросы)
-	if cs.Metrics != nil && cs.Metrics.TotalRequests > 0 {
-		avgLatency := cs.Metrics.TotalLatency / time.Duration(cs.Metrics.TotalRequests)
-
-		// пороги можно подстроить
-		high := 200 * time.Millisecond
-		low := 80 * time.Millisecond
-		minReplicas := cs.Metrics.MinReplicas
-		maxReplicas := cs.Metrics.MaxReplicas
-
-		if now.Sub(cs.Metrics.LastScaleTime) > 10*time.Second {
-			if avgLatency > high && cs.DesiredReplicas < maxReplicas {
-				cs.DesiredReplicas++
-				cs.Metrics.LastScaleTime = now
-				log.Printf("autoscale: latency %v > %v, scale up to %d\n", avgLatency, high, cs.DesiredReplicas)
-			} else if avgLatency < low && cs.DesiredReplicas > minReplicas {
-				cs.DesiredReplicas--
-				cs.Metrics.LastScaleTime = now
-				log.Printf("autoscale: latency %v < %v, scale down to %d\n", avgLatency, low, cs.DesiredReplicas)
-			}
-		}
-
-		// сброс метрик окна
-		cs.Metrics.TotalRequests = 0
-		cs.Metrics.TotalLatency = 0
-	}
-
-	// помечаем реплики на "упавших" агентах как lost
-	for _, a := range cs.Agents {
-		if now.Sub(a.LastSeen) > agentTimeout {
-			for _, rep := range a.Replicas {
-				if rep.Status == "running" {
-					rep.Status = "lost"
-				}
-			}
-		}
-	}
-
-	// считаем работающие реплики
-	running := 0
-	for _, rep := range cs.Replicas {
-		if rep.Status == "running" || rep.Status == "starting" {
-			running++
-		}
-	}
+	cs.handleAutoScaleMetrics(now)
+	cs.markLostReplicas(now, agentTimeout)
+	running := cs.countRunnableReplicas()
 
 	desired := cs.DesiredReplicas
 	delta := desired - running
@@ -170,4 +128,53 @@ func (cs *ClusterState) chooseLeastLoadedAgent(now time.Time, timeout time.Durat
 		}
 	}
 	return best
+}
+
+func (cs *ClusterState) handleAutoScaleMetrics(now time.Time) {
+	metrics := cs.Metrics
+	if metrics == nil || metrics.TotalRequests == 0 {
+		return
+	}
+
+	avgLatency := metrics.TotalLatency / time.Duration(metrics.TotalRequests)
+	high := 200 * time.Millisecond
+	low := 80 * time.Millisecond
+
+	if now.Sub(metrics.LastScaleTime) > 10*time.Second {
+		if avgLatency > high && cs.DesiredReplicas < metrics.MaxReplicas {
+			cs.DesiredReplicas++
+			metrics.LastScaleTime = now
+			log.Printf("autoscale: latency %v > %v, scale up to %d\n", avgLatency, high, cs.DesiredReplicas)
+		} else if avgLatency < low && cs.DesiredReplicas > metrics.MinReplicas {
+			cs.DesiredReplicas--
+			metrics.LastScaleTime = now
+			log.Printf("autoscale: latency %v < %v, scale down to %d\n", avgLatency, low, cs.DesiredReplicas)
+		}
+	}
+
+	metrics.TotalRequests = 0
+	metrics.TotalLatency = 0
+}
+
+func (cs *ClusterState) markLostReplicas(now time.Time, timeout time.Duration) {
+	for _, a := range cs.Agents {
+		if now.Sub(a.LastSeen) <= timeout {
+			continue
+		}
+		for _, rep := range a.Replicas {
+			if rep.Status == "running" {
+				rep.Status = "lost"
+			}
+		}
+	}
+}
+
+func (cs *ClusterState) countRunnableReplicas() int {
+	count := 0
+	for _, rep := range cs.Replicas {
+		if rep.Status == "running" || rep.Status == "starting" {
+			count++
+		}
+	}
+	return count
 }

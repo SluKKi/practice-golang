@@ -23,6 +23,8 @@ func (cs *ClusterState) StatusHandler(w http.ResponseWriter, r *http.Request) {
 
 	resp := statusResponse{
 		DesiredReplicas: cs.DesiredReplicas,
+		Agents:          make([]*Agent, 0, len(cs.Agents)),
+		Replicas:        make([]*Replica, 0, len(cs.Replicas)),
 	}
 
 	for _, a := range cs.Agents {
@@ -125,19 +127,11 @@ func (cs *ClusterState) HeartbeatHandler(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusOK)
 }
 
-// WorkHandler — входная точка для внешних клиентов (proxy через контроллер)
 func (cs *ClusterState) WorkHandler(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 
-	// выбираем агента с хотя бы одной работающей репликой
 	cs.mu.RLock()
-	var agent *Agent
-	for _, a := range cs.Agents {
-		if len(a.Replicas) > 0 {
-			agent = a
-			break
-		}
-	}
+	agent := pickAgentWithReplica(cs.Agents)
 	cs.mu.RUnlock()
 
 	if agent == nil {
@@ -175,11 +169,24 @@ func (cs *ClusterState) WorkHandler(w http.ResponseWriter, r *http.Request) {
 	cs.Metrics.TotalLatency += latency
 	cs.mu.Unlock()
 
-	for k, v := range resp.Header {
-		for _, vv := range v {
-			w.Header().Add(k, vv)
-		}
-	}
+	copyHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
+}
+
+func pickAgentWithReplica(agents map[string]*Agent) *Agent {
+	for _, a := range agents {
+		if len(a.Replicas) > 0 {
+			return a
+		}
+	}
+	return nil
+}
+
+func copyHeaders(dst, src http.Header) {
+	for k, values := range src {
+		for _, v := range values {
+			dst.Add(k, v)
+		}
+	}
 }

@@ -23,21 +23,23 @@ type WorkResponse struct {
 	Config       string `json:"config,omitempty"`
 }
 
+func valueOrDefault(key, fallback string) string {
+	if val := os.Getenv(key); val != "" {
+		return val
+	}
+	return fallback
+}
+
+func writeJSON(w http.ResponseWriter, payload any) {
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
 func main() {
-	id := os.Getenv("REPLICA_ID")
-	if id == "" {
-		id = "unknown"
-	}
-
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "9000"
-	}
-
-	config := os.Getenv("SERVICE_CONFIG") // сюда агент будет класть конфиг
-
+	id := valueOrDefault("REPLICA_ID", "unknown")
+	port := valueOrDefault("PORT", "9000")
+	config := os.Getenv("SERVICE_CONFIG")
 	started := time.Now()
-	rand.Seed(time.Now().UnixNano())
+	rng := rand.New(rand.NewSource(started.UnixNano()))
 
 	mux := http.NewServeMux()
 
@@ -48,13 +50,11 @@ func main() {
 			StartedAt: started.Format(time.RFC3339),
 			UptimeSec: time.Since(started).Seconds(),
 		}
-		_ = json.NewEncoder(w).Encode(h)
+		writeJSON(w, h)
 	})
 
-	// Эмуляция рабочей нагрузки
 	mux.HandleFunc("/work", func(w http.ResponseWriter, r *http.Request) {
-		// "нагрузка": случайная задержка 50–250 мс
-		delay := 50 + rand.Intn(200)
+		delay := 50 + rng.Intn(200)
 		time.Sleep(time.Duration(delay) * time.Millisecond)
 
 		resp := WorkResponse{
@@ -63,7 +63,7 @@ func main() {
 			ProcessingMs: delay,
 			Config:       config,
 		}
-		_ = json.NewEncoder(w).Encode(resp)
+		writeJSON(w, resp)
 	})
 
 	addr := ":" + port

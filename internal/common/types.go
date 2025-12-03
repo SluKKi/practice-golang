@@ -3,7 +3,7 @@ package common
 type StartReplicaRequest struct {
 	ServiceName string `json:"service_name"`
 	ReplicaID   string `json:"replica_id"`
-	Config      string `json:"config"` // конфиг, который контроллер отдал агенту
+	Config      string `json:"config"`
 }
 
 type StopReplicaRequest struct {

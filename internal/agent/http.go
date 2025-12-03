@@ -32,21 +32,14 @@ func (a *Agent) handleStartReplica(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.mu.Lock()
-	port := a.NextPort
-	if port == 0 {
-		port = 9000
-	}
-	a.NextPort = port + 1
-	a.mu.Unlock()
-
+	port := a.allocatePort()
 	portStr := strconv.Itoa(port)
 
 	cmd := exec.Command("./worker")
 	cmd.Env = append(os.Environ(),
 		"REPLICA_ID="+req.ReplicaID,
 		"PORT="+portStr,
-		"SERVICE_CONFIG="+req.Config, // конфиг от контроллера
+		"SERVICE_CONFIG="+req.Config,
 	)
 
 	if err := cmd.Start(); err != nil {
@@ -95,16 +88,8 @@ func (a *Agent) handleStopReplica(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// /proxy/work — агент проксирует запрос к одной из локальных реплик
 func (a *Agent) handleProxyWork(w http.ResponseWriter, r *http.Request) {
-	a.mu.RLock()
-	var replica *ReplicaInfo
-	for _, rep := range a.Replicas {
-		// берём первую попавшуюся работающую реплику
-		replica = rep
-		break
-	}
-	a.mu.RUnlock()
+	replica := a.firstReplica()
 
 	if replica == nil {
 		http.Error(w, "no replicas available on agent", http.StatusServiceUnavailable)
@@ -134,11 +119,15 @@ func (a *Agent) handleProxyWork(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 
-	for k, v := range resp.Header {
-		for _, vv := range v {
-			w.Header().Add(k, vv)
-		}
-	}
+	copyHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
+}
+
+func copyHeaders(dst, src http.Header) {
+	for k, values := range src {
+		for _, v := range values {
+			dst.Add(k, v)
+		}
+	}
 }

@@ -16,16 +16,21 @@ func main() {
 	}
 
 	cs := controller.NewClusterState()
-	cs.DesiredReplicas = 1 // минимальное начальное число
+	cs.DesiredReplicas = 1
 
 	cs.StartReconciler(5 * time.Second)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/status", cs.StatusHandler)
-	mux.HandleFunc("/scale", cs.ScaleHandler)
-	mux.HandleFunc("/agents/register", cs.RegisterAgentHandler)
-	mux.HandleFunc("/agents/heartbeat", cs.HeartbeatHandler)
-	mux.HandleFunc("/work", cs.WorkHandler) // вход для клиентов
+	routes := map[string]http.HandlerFunc{
+		"/status":           cs.StatusHandler,
+		"/scale":            cs.ScaleHandler,
+		"/agents/register":  cs.RegisterAgentHandler,
+		"/agents/heartbeat": cs.HeartbeatHandler,
+		"/work":             cs.WorkHandler,
+	}
+	for path, handler := range routes {
+		mux.HandleFunc(path, handler)
+	}
 
 	addr := ":" + port
 	log.Printf("controller listening on %s\n", addr)
